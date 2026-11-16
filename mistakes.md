@@ -12,6 +12,7 @@ Joining a parent to a one-to-many child (items, refunds, tips, lesson completion
 - **Week 2:** A leftover line-level `GROUP BY` / `SUM` in `fact` was redundant once the next CTE summed to order grain. Numbers still matched.
 - **Week 3:** Part 1 FINAL pre-aggregated items and refunds per order, which was the point of the exercise (order 201 has two refunds; order 205 has three items).
 - **Weeks 5, 7, 8:** Completions, tips, and refunds were pre-aggregated in the FINAL queries. Keep doing this.
+- **Week 9:** `order_items` was pre-aggregated per order before joining to orders, so there was no fan-out.
 
 ### `LEFT JOIN` + `WHERE` on the right table
 
@@ -35,6 +36,7 @@ Start from `CROSS JOIN` of the dimensions, then `LEFT JOIN` the facts.
 - **Week 6:** No plan × month grid. Student’s September row only existed because of a failed payment. Removing that payment dropped the row and broke October’s `prev_month_revenue`.
 - **Week 7:** The city × week grid was built on purpose (Perth 2026-10-12 showed zeros).
 - **Week 8:** The region × month grid was written unprompted.
+- **Week 9:** The channel × cohort month × offset grid was built with `CROSS JOIN` on the first try.
 
 ### NULLs sort first under `DESC`
 
@@ -44,6 +46,7 @@ Start from `CROSS JOIN` of the dimensions, then `LEFT JOIN` the facts.
 - **Week 6:** `COALESCE` went into the CTE before `LAG` and `DENSE_RANK`, so the rank was correct (after a nudge).
 - **Week 7:** A first `DESC` rank put Perth (no tips that week) at 1 until `tip_total` was 0-filled before the rank.
 - **Week 8:** `DENSE_RANK … ORDER BY COALESCE(refund_pct, 0) DESC` stopped empty regions from ranking 1, but a real 0% would then tie with “no billing”. Safer: `ORDER BY refund_pct DESC NULLS LAST`.
+- **Week 9:** `DENSE_RANK … ORDER BY retention_pct DESC NULLS LAST` on the first try, so a real 0.0 ranked before `NULL`.
 
 ### Window function settings
 
@@ -63,6 +66,7 @@ Column order, names, types, and the outer `ORDER BY` are part of the brief.
 - **Week 6:** Column named `change` instead of `revenue_change`; `month_start` came out as a timestamp, not a date.
 - **Week 7:** `week_start` before `city_name`.
 - **Week 8:** Month needed to be `YYYY-MM` text (fixed in the FINAL). Three `prev_net` cells were `0` instead of `NULL`.
+- **Week 9:** Missed the `activity_month` column; `cohort_month` left as a timestamp instead of `YYYY-MM` text; sorted by `channel_name` before `month_offset` instead of the brief's order.
 
 ### Safe division and NULL vs 0
 
@@ -71,6 +75,7 @@ Prefer `ROUND(x::numeric / NULLIF(y, 0), 1)`. Don’t turn a missing value into 
 - **Week 5:** The average worked because `SUM` was already numeric.
 - **Week 7:** `tips_per_delivery` had no `NULLIF` and no `::numeric`.
 - **Week 8:** `net` used `COALESCE(SUM(amount), 0) - COALESCE(SUM(refund_all), 0)`, so months with no invoices became `0` instead of `NULL`, which put `0` in `prev_net` for WA Sep, QLD Oct, and WA Oct. `NULLIF(COALESCE(refund_pct, 0), 0)` would also hide a real 0% refund rate. A `CASE` that nulls `mom_pct` when the current `net = 0` would be wrong for a genuine 100% refund (that month should be −100%).
+- **Week 9:** Revenue was `COALESCE`d to 0 (had it right as `NULL` in the draft before FINAL). `retention_pct` was a 0–1 fraction rounded to 4 decimals instead of a percentage rounded to 1 decimal (`× 100`, `ROUND(…, 1)`).
 
 ### Reading the brief as a checklist
 
@@ -118,6 +123,7 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Week 6:** Alias `p` used in a CTE whose `FROM` never defined `p`.
 - **Week 7:** `r.report_weeks` (table name as a column); `d.month_start` left over from week 6.
 - **Week 8:** `m.report_months` (table name as a column, same pattern as week 7); `month` aliased without `AS` (reserved word).
+- **Week 9:** `GROUP BY orders_revenue` used a CTE name as a column; join referenced `order_revenue` while the CTE was named `orders_revenues`; `customer_id` was ambiguous in `PARTITION BY` (needed `o.customer_id`).
 
 ### Missing the final `SELECT`, and other structure
 
@@ -131,6 +137,7 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Week 2:** `DATE_DIFF` (BigQuery). Postgres subtracts dates directly.
 - **Week 6:** `COUNTIF` (BigQuery, near miss — switched before running). In Postgres: `COUNT(DISTINCT CASE WHEN … THEN col END)` or `COUNT(*) FILTER (WHERE …)`.
 - **Week 7 / 8:** No `COUNTIF` or `ORDER BY … AND` in those weeks.
+- **Week 9:** `DATE_TRUNC` left without `::date` again; the truncated timestamp passed through the whole query.
 
 ### Window and `ROUND` typing
 
