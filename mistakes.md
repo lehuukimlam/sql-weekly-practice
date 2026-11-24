@@ -22,6 +22,7 @@ A filter on the right-hand table in `WHERE` drops the unmatched left rows (`NULL
 - **Week 3:** Part 1 used `WHERE o.cuisine IS NOT NULL` after a `LEFT JOIN` (an inner join with extra steps). Part 2 was built to drill this: `WHERE o.status = 'completed'` hid Sushi Go.
 - **Week 4:** Filters lived in a pre-filtered metrics CTE, then teams were `LEFT JOIN`ed on. The intended habit is filters in the last `ON` clause.
 - **Week 6:** A `FULL JOIN` plus `WHERE p.paid_at >= …` turned back into a plain join.
+- **Week 10:** `LEFT JOIN user_camp` then `WHERE campaign_name IS NOT NULL` in `user_stage_times` effectively became an inner join. The unmatched left rows (internal users already filtered) were dropped by the `WHERE`, which was the intended result here, but the pattern is fragile.
 
 ### `COUNT(*)` vs `COUNT(col)` vs `COUNT(DISTINCT …)`
 
@@ -67,6 +68,7 @@ Column order, names, types, and the outer `ORDER BY` are part of the brief.
 - **Week 7:** `week_start` before `city_name`.
 - **Week 8:** Month needed to be `YYYY-MM` text (fixed in the FINAL). Three `prev_net` cells were `0` instead of `NULL`.
 - **Week 9:** Missed the `activity_month` column; `cohort_month` left as a timestamp instead of `YYYY-MM` text; sorted by `channel_name` before `month_offset` instead of the brief's order.
+- **Week 10:** No output shape issues this week; all columns, types, and sort order matched.
 
 ### Safe division and NULL vs 0
 
@@ -76,12 +78,33 @@ Prefer `ROUND(x::numeric / NULLIF(y, 0), 1)`. Don’t turn a missing value into 
 - **Week 7:** `tips_per_delivery` had no `NULLIF` and no `::numeric`.
 - **Week 8:** `net` used `COALESCE(SUM(amount), 0) - COALESCE(SUM(refund_all), 0)`, so months with no invoices became `0` instead of `NULL`, which put `0` in `prev_net` for WA Sep, QLD Oct, and WA Oct. `NULLIF(COALESCE(refund_pct, 0), 0)` would also hide a real 0% refund rate. A `CASE` that nulls `mom_pct` when the current `net = 0` would be wrong for a genuine 100% refund (that month should be −100%).
 - **Week 9:** Revenue was `COALESCE`d to 0 (had it right as `NULL` in the draft before FINAL). `retention_pct` was a 0–1 fraction rounded to 4 decimals instead of a percentage rounded to 1 decimal (`× 100`, `ROUND(…, 1)`).
+- **Week 10:** `signup_rate_pct` and `paid_rate_pct` were briefly `COALESCE`d to `0.0` instead of `NULL` when the denominator was 0. Self-corrected after seeing Email Newsletter show `0.0`; fixed to `NULLIF`-based `NULL` without a nudge. First week where the NULL-vs-0 habit was caught and fixed independently.
 
 ### Reading the brief as a checklist
 
 - **Week 2:** Missed a required column and the sort.
 - **Week 4:** Almost filtered on the wrong date column during drafts (`resolved_at` vs `created_at`); the FINAL used `created_at`.
 - **Week 6:** Date filter was hardcoded and open-ended (`paid_at >= '2026-08-01'` with no upper bound) instead of coming from `report_months`.
+- **Week 10:** Typos in event name values (`'visitor'`, `'trial'`) in early `CASE WHEN` expressions gave silently wrong counts. `SELECT DISTINCT event_name FROM events` before writing the CASE expressions catches this immediately.
+
+### Join on name instead of key
+
+Joining on a text name works when names are unique and stable, but joining on the integer primary key is safer: names can change, collide after a rename, or differ in case.
+
+- **Week 10:** CTEs joined and grouped on `campaign_name` throughout instead of `campaign_id`. Worked because names are unique in this dataset.
+
+### String literal for boolean
+
+Comparing a boolean column to `'false'` (a string) works in Postgres due to implicit casting, but `NOT col` or `col = false` (without quotes) is clearer and avoids accidental string coercion.
+
+- **Week 10:** `WHERE u.is_internal = 'false'` — the idiomatic form is `WHERE NOT u.is_internal`.
+
+### Redundant DISTINCT when a PK column is included
+
+`SELECT DISTINCT` on a set of columns that includes a primary key removes nothing: every row is already unique. The deduplication should target the meaningful grain (e.g. `(user_id, event_name)`), not be applied to a full row that happens to include an ID.
+
+- **Week 10:** `events_full_dedup` applied `DISTINCT` to a column list that included `event_id`. The actual deduplication was done correctly by `MIN(event_ts)` per `(user_id, event_name)` in the next CTE.
+
 
 ## Syntax
 

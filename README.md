@@ -33,7 +33,12 @@ Dates are in Australia/Sydney. Levels are on a 1–100 practice scale from these
 | 7 | 2026-11-02 | City × week rider performance (grid, tips, `DENSE_RANK`) | 49 | 6 | Build the grid on purpose; pre-aggregate tips; `LAG` ordered by time; watch NULLs under `DESC` and exact column order |
 | 8 | 2026-11-11 | SaaS region × month billing scorecard | 51 | 6 | Don’t `COALESCE` a missing month’s net to 0 (it should stay `NULL`); don’t turn a real 0% into `NULL`; prefer `NULLS LAST` (or rank on the raw nullable rate) over `COALESCE` inside the rank |
 | 9 | 2026-11-16 | Cohort retention by channel (cohort month × offset, LAG, DENSE_RANK NULLS LAST) | 53 | 3 | Keep revenue NULL when there are no orders (don’t COALESCE to 0); percentages ×100 rounded to 1 dp; include every output column (activity_month) and the exact ORDER BY |
+| 10 | 2026-11-24 | Funnel by campaign with strict step order (visit → signup → trial_start → paid) | 56 | 0 | DISTINCT on a PK column removes nothing; join on id not name; LEFT JOIN + IS NOT NULL filter = INNER JOIN; boolean compared to string literal |
 
 Week 5’s FINAL review was 41 → 42; after post-review fixes to `COUNT(DISTINCT)` and the rank expression, the level moved to 43. The progress table uses the end-of-week level.
 
 Week 1 had no separate numeric level. 35/100 was first given after weeks 1–2 together.
+
+## Pattern notes
+
+Short SQL pattern notes (in Vietnamese) for recurring techniques: [`notes.md`](notes.md).
