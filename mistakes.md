@@ -13,6 +13,7 @@ Joining a parent to a one-to-many child (items, refunds, tips, lesson completion
 - **Week 3:** Part 1 FINAL pre-aggregated items and refunds per order, which was the point of the exercise (order 201 has two refunds; order 205 has three items).
 - **Weeks 5, 7, 8:** Completions, tips, and refunds were pre-aggregated in the FINAL queries. Keep doing this.
 - **Week 9:** `order_items` was pre-aggregated per order before joining to orders, so there was no fan-out.
+- **Week 11:** `SELECT DISTINCT order_id, line_no, qty, unit_price` omitted the `product` column. The brief says "fully identical rows" means every column of the row must match; leaving `product` out can merge distinct lines (e.g. two different products on the same `line_no`) and understates revenue. Dedup with all columns: `order_id, line_no, product, qty, unit_price`.
 
 ### `LEFT JOIN` + `WHERE` on the right table
 
@@ -38,6 +39,7 @@ Start from `CROSS JOIN` of the dimensions, then `LEFT JOIN` the facts.
 - **Week 7:** The city × week grid was built on purpose (Perth 2026-10-12 showed zeros).
 - **Week 8:** The region × month grid was written unprompted.
 - **Week 9:** The channel × cohort month × offset grid was built with `CROSS JOIN` on the first try.
+- **Week 11 (positive):** The store × day grid was built correctly with `CROSS JOIN cafe_stores … report_days` on the first attempt — the week-6 missing-grid mistake is now reliably fixed.
 
 ### NULLs sort first under `DESC`
 
@@ -86,6 +88,9 @@ Prefer `ROUND(x::numeric / NULLIF(y, 0), 1)`. Don’t turn a missing value into 
 - **Week 4:** Almost filtered on the wrong date column during drafts (`resolved_at` vs `created_at`); the FINAL used `created_at`.
 - **Week 6:** Date filter was hardcoded and open-ended (`paid_at >= '2026-08-01'` with no upper bound) instead of coming from `report_months`.
 - **Week 10:** Typos in event name values (`'visitor'`, `'trial'`) in early `CASE WHEN` expressions gave silently wrong counts. `SELECT DISTINCT event_name FROM events` before writing the CASE expressions catches this immediately.
+- **Week 11:** Date range hardcoded again (`ordered_at >= TIMESTAMP '2026-11-16 …' AND … < TIMESTAMP '2026-11-21 …'`) instead of joining `ordered_at::date = report_date` against the provided `report_days` table (repeat of week 6).
+- **Week 11:** `status IN ('Completed','completed')` enumerates known cases and breaks if a third variant appears. Run `SELECT DISTINCT status FROM cafe_orders` first, then use `LOWER(status) = 'completed'` to handle any capitalisation.
+- **Week 11:** Initial reading confused duplicate item lines (same `order_id + line_no + …` row inserted twice by the POS sync) with duplicate orders. The dedup target is the item row, not the order.
 
 ### Join on name instead of key
 
@@ -104,6 +109,12 @@ Comparing a boolean column to `'false'` (a string) works in Postgres due to impl
 `SELECT DISTINCT` on a set of columns that includes a primary key removes nothing: every row is already unique. The deduplication should target the meaningful grain (e.g. `(user_id, event_name)`), not be applied to a full row that happens to include an ID.
 
 - **Week 10:** `events_full_dedup` applied `DISTINCT` to a column list that included `event_id`. The actual deduplication was done correctly by `MIN(event_ts)` per `(user_id, event_name)` in the next CTE.
+
+### Redundant joins and casts
+
+Extra joins and unnecessary casts add noise and can mask errors, especially when they are always satisfied or the data is already the right type.
+
+- **Week 11:** `orders_f` did a `LEFT JOIN cafe_stores` to fetch `store_name` and `city`, then carried those columns through two more CTEs before the grid join in `store_daily` already joined `store_days` (which came from `cafe_stores`) directly. The store columns could have come from the grid CTE alone. Additionally, `report_date DATE` is already a `DATE`, so `CAST(r.report_date AS DATE)` in `store_days` is a no-op, and `COUNT(DISTINCT o.order_id)` in `store_daily` is equivalent to `COUNT(o.order_id)` because the join is already at order grain (one row per order per day after the `LEFT JOIN`).
 
 
 ## Syntax

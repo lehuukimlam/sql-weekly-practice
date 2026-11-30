@@ -34,6 +34,7 @@ Dates are in Australia/Sydney. Levels are on a 1–100 practice scale from these
 | 8 | 2026-11-11 | SaaS region × month billing scorecard | 51 | 6 | Don’t `COALESCE` a missing month’s net to 0 (it should stay `NULL`); don’t turn a real 0% into `NULL`; prefer `NULLS LAST` (or rank on the raw nullable rate) over `COALESCE` inside the rank |
 | 9 | 2026-11-16 | Cohort retention by channel (cohort month × offset, LAG, DENSE_RANK NULLS LAST) | 53 | 3 | Keep revenue NULL when there are no orders (don’t COALESCE to 0); percentages ×100 rounded to 1 dp; include every output column (activity_month) and the exact ORDER BY |
 | 10 | 2026-11-24 | Funnel by campaign with strict step order (visit → signup → trial_start → paid) | 56 | 0 | DISTINCT on a PK column removes nothing; join on id not name; LEFT JOIN + IS NOT NULL filter = INNER JOIN; boolean compared to string literal |
+| 11 | 2026-11-30 | Coffee chain daily revenue + rolling 3-day average (CROSS JOIN grid, dedup lines, window frame ROWS BETWEEN) | 59 | 0 | Use `LOWER(status)` not IN literals; join `report_days` not hardcode dates; `DISTINCT` dedup must include all columns; avoid redundant joins and casts; dedup item lines ≠ dedup orders |
 
 Week 5’s FINAL review was 41 → 42; after post-review fixes to `COUNT(DISTINCT)` and the rank expression, the level moved to 43. The progress table uses the end-of-week level.
 
