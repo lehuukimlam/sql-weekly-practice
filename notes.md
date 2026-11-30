@@ -98,3 +98,52 @@ ORDER BY paid DESC;
 ```
 
 `NULLIF(..., 0)` tránh chia-cho-0: trả về `NULL` thay vì lỗi khi tổng bằng 0.
+
+---
+
+## 4. Rolling window (trung bình / tổng trượt)
+
+Muốn tính trung bình hay tổng trượt theo N kỳ thì dùng `AVG` / `SUM` với frame `ROWS BETWEEN N-1 PRECEDING AND CURRENT ROW`, `PARTITION BY` theo thực thể, `ORDER BY` theo ngày.
+
+```sql
+AVG(value) OVER (PARTITION BY id ORDER BY date ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS rolling_3d_avg,
+SUM(value) OVER (PARTITION BY id ORDER BY date ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS rolling_3d_sum
+```
+
+**Lưu ý:**
+
+**(a) Lưới ngày đầy đủ là bắt buộc.** Nếu ngày nào không có dữ liệu thì dòng đó không tồn tại trong bảng, và `ROWS` sẽ nhảy sang dòng liền kề trong kết quả — tức là có thể lấy nhầm ngày cách nhau 2–3 ngày thay vì 2–3 kỳ liên tiếp. Cách xử lý: `CROSS JOIN` bảng thực thể với bảng ngày để tạo đủ dòng, rồi `COALESCE` giá trị về `0` **trước** khi chạy window function.
+
+```sql
+-- Dựng lưới rồi COALESCE trước, sau đó mới dùng window
+store_daily AS (
+    SELECT
+        sd.store_id,
+        sd.report_date,
+        COALESCE(SUM(o.revenue), 0) AS revenue   -- 0 cho ngày không có đơn
+    FROM (SELECT store_id FROM cafe_stores CROSS JOIN report_days) sd
+    LEFT JOIN orders_full o
+        ON sd.store_id = o.store_id AND sd.report_date = o.ordered_day
+    GROUP BY sd.store_id, sd.report_date
+),
+store_metrics AS (
+    SELECT
+        store_id,
+        report_date,
+        revenue,
+        ROUND(
+            AVG(revenue) OVER (
+                PARTITION BY store_id
+                ORDER BY report_date
+                ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+            )::numeric, 2
+        ) AS rolling_3d_avg
+    FROM store_daily
+)
+```
+
+**(b) Các dòng đầu kỳ tự động tính trên ít dòng hơn.** Dòng đầu tiên chỉ có 1 dòng, dòng thứ hai có 2 dòng — PostgreSQL xử lý đúng mà không cần can thiệp thêm.
+
+**(c) `ROWS` đếm số dòng vật lý, khác `RANGE`.** `RANGE` gom tất cả dòng có cùng giá trị `ORDER BY` vào cùng một bucket; `ROWS` đếm chính xác N dòng. Với dữ liệu chuỗi thời gian không có ngày trùng, cả hai cho kết quả như nhau, nhưng `ROWS` rõ ràng hơn về ý định.
+
+Xem ví dụ thực tế: `week11/solution.sql`.
