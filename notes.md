@@ -147,3 +147,71 @@ store_metrics AS (
 **(c) `ROWS` đếm số dòng vật lý, khác `RANGE`.** `RANGE` gom tất cả dòng có cùng giá trị `ORDER BY` vào cùng một bucket; `ROWS` đếm chính xác N dòng. Với dữ liệu chuỗi thời gian không có ngày trùng, cả hai cho kết quả như nhau, nhưng `ROWS` rõ ràng hơn về ý định.
 
 Xem ví dụ thực tế: `week11/solution.sql`.
+
+---
+
+## 5. Join theo khoảng thời gian (date range join)
+
+Join bảng fact với bảng kỳ báo cáo (ví dụ `fiscal_weeks` có `week_start` / `week_end`) bằng cách so sánh trực tiếp timestamp với hai cột ngày: `>= week_start` và `< week_end + INTERVAL '1 day'` (khoảng nửa mở, bắt trọn giờ cuối ngày).
+
+```sql
+-- Gắn shipment vào fiscal_week đúng
+LEFT JOIN fiscal_weeks w
+    ON s.shipped_at >= w.week_start
+   AND s.shipped_at <  w.week_end + INTERVAL '1 day'
+```
+
+Khi kết hợp với lưới depot × tuần (`CROSS JOIN`), đặt điều kiện khoảng vào `ON` của `LEFT JOIN` chứ không phải `WHERE`:
+
+```sql
+FROM depot_week_spine sp
+LEFT JOIN shipments s
+    ON  s.depot_id  = sp.depot_id
+   AND  LOWER(TRIM(s.status)) = 'delivered'
+   AND  s.shipped_at >= sp.week_start
+   AND  s.shipped_at <  sp.week_end + INTERVAL '1 day'
+```
+
+**Lưu ý:**
+
+**(a) `week_end` là ngày (DATE), `shipped_at` là timestamp — dễ mất dòng cuối ngày.** `<= week_end` hoặc `< week_end` ép timestamp so với `DATE` và bỏ qua mọi timestamp sau `YYYY-MM-DD 00:00:00` trong ngày đó (ví dụ 23:15, 23:59). Luôn dùng `< week_end + INTERVAL '1 day'` để có khoảng nửa mở.
+
+**(b) Không dùng `BETWEEN` với timestamp.** `BETWEEN week_start AND week_end` ngầm là `<= week_end`, tức là inclusive theo kiểu DATE nhưng vẫn bỏ hàng có timestamp trong ngày cuối.
+
+**(c) Đọc đề xem `week_end` có "tính trọn ngày" không.** Nếu đề nói inclusive thì phải dùng `< week_end + INTERVAL '1 day'`; nếu đề nói exclusive thì `< week_end` là đúng.
+
+**(d) Dùng bảng kỳ có sẵn, không hardcode ngày.** `JOIN fiscal_weeks` hoặc `JOIN report_days` linh hoạt hơn `WHERE shipped_at >= '2026-11-04' AND shipped_at < '2026-12-02'`.
+
+Xem ví dụ thực tế: `week12/solution.sql`.
+
+---
+
+## 6. Chuẩn hoá giá trị text trước khi lọc (LOWER/TRIM)
+
+Trước khi lọc theo cột text có nguồn gốc không đồng nhất (nhiều hệ thống, nhập tay, v.v.), áp `LOWER(TRIM(col))` để loại bỏ khoảng trắng đầu/cuối và chuẩn về chữ thường.
+
+```sql
+WHERE LOWER(TRIM(s.status)) = 'delivered'
+-- hoặc trong ON của LEFT JOIN:
+AND LOWER(TRIM(s.status)) = 'delivered'
+```
+
+Trước khi viết điều kiện lọc, kiểm tra giá trị thực trong bảng:
+
+```sql
+SELECT DISTINCT status, LENGTH(status) AS len
+FROM shipments
+ORDER BY status;
+```
+
+**Lưu ý:**
+
+**(a) `= 'delivered'` thất bại thầm lặng.** Các giá trị `'Delivered'`, `'DELIVERED'`, `' delivered'`, `'delivered '` đều không khớp — không có lỗi, chỉ mất dòng; rất khó phát hiện nếu không kiểm tra `DISTINCT`.
+
+**(b) `IN ('delivered', 'Delivered', ...)` dễ thiếu biến thể.** Liệt kê không bao giờ đầy đủ nếu không biết trước tất cả giá trị; `LOWER(TRIM())` xử lý mọi biến thể trong một lần.
+
+**(c) `TRIM` chỉ xử lý đầu và cuối.** Khoảng trắng ở giữa (`'deli vered'`) không bị xoá; `LOWER` không ảnh hưởng chữ số hay ký tự đặc biệt.
+
+**(d) Đặt điều kiện trong `ON` khi lọc vế phải của `LEFT JOIN`.** Nếu dùng `WHERE LOWER(TRIM(s.status)) = 'delivered'` sau `LEFT JOIN`, các dòng không khớp (NULL từ shipments) bị loại — join trở thành INNER JOIN. Đặt vào `ON` giữ đủ lưới.
+
+Xem ví dụ thực tế: `week12/solution.sql`.

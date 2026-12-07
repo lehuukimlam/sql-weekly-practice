@@ -35,6 +35,7 @@ Dates are in Australia/Sydney. Levels are on a 1–100 practice scale from these
 | 9 | 2026-11-16 | Cohort retention by channel (cohort month × offset, LAG, DENSE_RANK NULLS LAST) | 53 | 3 | Keep revenue NULL when there are no orders (don’t COALESCE to 0); percentages ×100 rounded to 1 dp; include every output column (activity_month) and the exact ORDER BY |
 | 10 | 2026-11-24 | Funnel by campaign with strict step order (visit → signup → trial_start → paid) | 56 | 0 | DISTINCT on a PK column removes nothing; join on id not name; LEFT JOIN + IS NOT NULL filter = INNER JOIN; boolean compared to string literal |
 | 11 | 2026-11-30 | Coffee chain daily revenue + rolling 3-day average (CROSS JOIN grid, dedup lines, window frame ROWS BETWEEN) | 59 | 0 | Use `LOWER(status)` not IN literals; join `report_days` not hardcode dates; `DISTINCT` dedup must include all columns; avoid redundant joins and casts; dedup item lines ≠ dedup orders |
+| 12 | 2026-12-07 | Logistics depot × fiscal week report (CROSS JOIN grid, parcel fan-out, LOWER/TRIM status, inclusive week_end, LAG WoW %) | 61 | 0 | `LOWER(TRIM(status))` for case- and space-mixed values; `< week_end + INTERVAL '1 day'` to include end-of-day timestamps; pre-aggregate parcels to shipment grain before joining; compute prev_rev in a CTE instead of repeating LAG four times in CASE |
 
 Week 5’s FINAL review was 41 → 42; after post-review fixes to `COUNT(DISTINCT)` and the rank expression, the level moved to 43. The progress table uses the end-of-week level.
 

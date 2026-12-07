@@ -57,6 +57,7 @@ Start from `CROSS JOIN` of the dimensions, then `LEFT JOIN` the facts.
 - **Week 6:** `revenue_rank` was briefly sorted `DESC` in the outer `ORDER BY`.
 - **Week 7:** `LAG()` with no argument; `LAG` ordered by `completed_deliveries` instead of `week_start`.
 - **Week 8:** Early `mom_pct` was missing parentheses (`net - prev * 100 / prev`) and was rounded to 0 decimals; the FINAL fixed both. `LAG` / rank arguments were otherwise in place.
+- **Week 12:** `LAG(revenue) OVER (…)` written four times inside a single `CASE` expression for `wow_change_pct`. Cleaner: add a CTE step that selects `LAG(revenue) OVER (PARTITION BY depot_id ORDER BY week_start) AS prev_rev`, then in the final SELECT use `ROUND((revenue - prev_rev) * 100.0 / NULLIF(prev_rev, 0), 1)` — one LAG call, no CASE needed.
 
 ### Exact output shape
 
@@ -91,6 +92,7 @@ Prefer `ROUND(x::numeric / NULLIF(y, 0), 1)`. Don’t turn a missing value into 
 - **Week 11:** Date range hardcoded again (`ordered_at >= TIMESTAMP '2026-11-16 …' AND … < TIMESTAMP '2026-11-21 …'`) instead of joining `ordered_at::date = report_date` against the provided `report_days` table (repeat of week 6).
 - **Week 11:** `status IN ('Completed','completed')` enumerates known cases and breaks if a third variant appears. Run `SELECT DISTINCT status FROM cafe_orders` first, then use `LOWER(status) = 'completed'` to handle any capitalisation.
 - **Week 11:** Initial reading confused duplicate item lines (same `order_id + line_no + …` row inserted twice by the POS sync) with duplicate orders. The dedup target is the item row, not the order.
+- **Week 12:** `status = 'delivered'` (case-sensitive, no trim) silently dropped 8 shipments whose status was `'Delivered'`, `'DELIVERED'`, `' delivered'`, or `'delivered '`; `< week_end` (exclusive) dropped shipments at 23:xx on the last day of the week — again no error, just fewer rows. Fix: run `SELECT DISTINCT status, LENGTH(status) FROM shipments` first; use `LOWER(TRIM(status)) = 'delivered'` and `< week_end + INTERVAL '1 day'`.
 
 ### Join on name instead of key
 
@@ -115,6 +117,7 @@ Comparing a boolean column to `'false'` (a string) works in Postgres due to impl
 Extra joins and unnecessary casts add noise and can mask errors, especially when they are always satisfied or the data is already the right type.
 
 - **Week 11:** `orders_f` did a `LEFT JOIN cafe_stores` to fetch `store_name` and `city`, then carried those columns through two more CTEs before the grid join in `store_daily` already joined `store_days` (which came from `cafe_stores`) directly. The store columns could have come from the grid CTE alone. Additionally, `report_date DATE` is already a `DATE`, so `CAST(r.report_date AS DATE)` in `store_days` is a no-op, and `COUNT(DISTINCT o.order_id)` in `store_daily` is equivalent to `COUNT(o.order_id)` because the join is already at order grain (one row per order per day after the `LEFT JOIN`).
+- **Week 12:** `CAST(w.week_start AS DATE)` and `CAST(w.week_end AS DATE)` in `depot_week_spine` are no-ops (both columns are already `DATE`); `COUNT(DISTINCT s.shipment_id)` in `shipments_agg` is equivalent to `COUNT(s.shipment_id)` because the LEFT JOIN is already at shipment grain; `week_no` is selected in `depot_week_spine` and carried through `shipments_agg` but never appears in the final output.
 
 
 ## Syntax
