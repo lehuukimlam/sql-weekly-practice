@@ -215,3 +215,96 @@ ORDER BY status;
 **(d) Đặt điều kiện trong `ON` khi lọc vế phải của `LEFT JOIN`.** Nếu dùng `WHERE LOWER(TRIM(s.status)) = 'delivered'` sau `LEFT JOIN`, các dòng không khớp (NULL từ shipments) bị loại — join trở thành INNER JOIN. Đặt vào `ON` giữ đủ lưới.
 
 Xem ví dụ thực tế: `week12/solution.sql`.
+
+---
+
+## 7. Lưới đầy đủ bằng CROSS JOIN (dimension × period grid)
+
+Khi đề bài yêu cầu **mọi thực thể phải xuất hiện ở mọi kỳ** dù không có hoạt động nào (ví dụ: "mọi khách sạn phải xuất hiện ở cả 2 tháng", giá trị bằng 0 chứ không phải NULL), cần dựng lưới đầy đủ trước rồi mới join dữ liệu thực tế vào.
+
+**Bước 1 — Dựng lưới** (`CROSS JOIN` hai bảng dimension và period):
+
+```sql
+hotel_month_grid AS (
+    SELECT
+        h.hotel_id,
+        h.hotel_name,
+        h.city,
+        m.month_label
+    FROM hotels h
+    CROSS JOIN hotel_report_months m
+)
+```
+
+**Bước 2 — Tổng hợp dữ liệu thực tế về đúng grain** (`hotel_id, month_label`) trong một CTE riêng:
+
+```sql
+hotel_metrics AS (
+    SELECT
+        hotel_id,
+        month_label,
+        SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_bookings,
+        ROUND(SUM(CASE WHEN status = 'completed' THEN total_amount ELSE 0 END), 2) AS revenue
+    FROM bookings_full_info   -- đã lọc status, date range
+    GROUP BY hotel_id, month_label
+)
+```
+
+**Bước 3 — LEFT JOIN lưới với metrics theo cả hai khoá:**
+
+```sql
+hotel_month_base AS (
+    SELECT
+        g.hotel_id,
+        g.hotel_name,
+        g.city,
+        g.month_label,
+        COALESCE(m.completed_bookings, 0) AS completed_bookings,
+        COALESCE(m.revenue, 0.00)         AS revenue   -- Bước 4: COALESCE về 0
+    FROM hotel_month_grid g
+    LEFT JOIN hotel_metrics m
+        ON  m.hotel_id    = g.hotel_id
+        AND m.month_label = g.month_label
+)
+```
+
+**Bước 5 — Áp window function SAU KHI đã có số 0:**
+
+```sql
+SELECT
+    ...,
+    DENSE_RANK() OVER (PARTITION BY city, month_label ORDER BY revenue DESC) AS city_revenue_rank,
+    ROUND(
+        revenue * 100.0 / NULLIF(SUM(revenue) OVER (PARTITION BY city, month_label), 0),
+        1
+    ) AS city_revenue_share_pct
+FROM hotel_month_base
+```
+
+**Phương án thay thế:** LEFT JOIN lưới thẳng vào bảng fact (không qua CTE metrics), đặt toàn bộ điều kiện lọc (`status`, date range) trong `ON`, rồi `GROUP BY` các cột lưới. Lúc này dùng `COUNT(b.booking_id)` thay vì `COUNT(*)` để không đếm dòng NULL:
+
+```sql
+FROM hotel_month_grid g
+LEFT JOIN hotel_bookings b
+    ON  b.hotel_id = g.hotel_id
+    AND LOWER(TRIM(b.status)) = 'completed'
+    AND b.check_in_at >= g.month_start
+    AND b.check_in_at <  g.month_end + INTERVAL '1 day'
+GROUP BY g.hotel_id, g.hotel_name, g.city, g.month_label
+```
+
+**Lưu ý:**
+
+**(a) Kiểm tra số dòng = số thực thể × số kỳ.** Với 7 khách sạn × 2 tháng → 14 dòng; nếu ra ít hơn thì lưới bị thiếu hoặc điều kiện lọc đặt sai chỗ.
+
+**(b) Điều kiện lọc phải nằm trong `ON`, không phải `WHERE`.** `WHERE b.status = 'completed'` sau `LEFT JOIN` loại bỏ các dòng NULL (hàng không có booking) và biến join thành INNER JOIN.
+
+**(c) Lấy kỳ từ bảng có sẵn, không hardcode ngày.** `CROSS JOIN hotel_report_months` linh hoạt hơn `WHERE month_label IN ('2026-11', '2026-12')`.
+
+**(d) Không cần `DISTINCT` khi cả hai bảng có PK.** `CROSS JOIN` trên hai bảng có primary key đã tạo lưới duy nhất.
+
+**(e) Join theo id, không theo tên.** Hai khách sạn có thể cùng tên (ví dụ 2 "Harbour View"); join theo `hotel_id` tránh gộp nhầm.
+
+**(f) `COALESCE` trước khi dùng window function.** `LAG`, `AVG() OVER`, `SUM() OVER`, `DENSE_RANK()` sẽ thấy NULL thay vì 0 nếu chưa `COALESCE`; kết quả tính sai.
+
+Xem ví dụ thực tế: `week13/solution.sql`.

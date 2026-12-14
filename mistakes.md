@@ -111,6 +111,7 @@ Comparing a boolean column to `'false'` (a string) works in Postgres due to impl
 `SELECT DISTINCT` on a set of columns that includes a primary key removes nothing: every row is already unique. The deduplication should target the meaningful grain (e.g. `(user_id, event_name)`), not be applied to a full row that happens to include an ID.
 
 - **Week 10:** `events_full_dedup` applied `DISTINCT` to a column list that included `event_id`. The actual deduplication was done correctly by `MIN(event_ts)` per `(user_id, event_name)` in the next CTE.
+- **Week 13:** `SELECT DISTINCT hotel_id, hotel_name, city` on `hotels` (a table whose `hotel_id` is PK) removes nothing and can mask fan-out bugs by hiding unexpected duplicates.
 
 ### Redundant joins and casts
 
@@ -118,6 +119,7 @@ Extra joins and unnecessary casts add noise and can mask errors, especially when
 
 - **Week 11:** `orders_f` did a `LEFT JOIN cafe_stores` to fetch `store_name` and `city`, then carried those columns through two more CTEs before the grid join in `store_daily` already joined `store_days` (which came from `cafe_stores`) directly. The store columns could have come from the grid CTE alone. Additionally, `report_date DATE` is already a `DATE`, so `CAST(r.report_date AS DATE)` in `store_days` is a no-op, and `COUNT(DISTINCT o.order_id)` in `store_daily` is equivalent to `COUNT(o.order_id)` because the join is already at order grain (one row per order per day after the `LEFT JOIN`).
 - **Week 12:** `CAST(w.week_start AS DATE)` and `CAST(w.week_end AS DATE)` in `depot_week_spine` are no-ops (both columns are already `DATE`); `COUNT(DISTINCT s.shipment_id)` in `shipments_agg` is equivalent to `COUNT(s.shipment_id)` because the LEFT JOIN is already at shipment grain; `week_no` is selected in `depot_week_spine` and carried through `shipments_agg` but never appears in the final output.
+- **Week 13:** `LEFT JOIN hotels` inside `bookings_full_info` to fetch `hotel_name` and `city` is unnecessary; `hotel_month_grid` (built directly from `hotels`) already carries those columns and they are joined in the final `LEFT JOIN`.
 
 
 ## Syntax
@@ -175,6 +177,7 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Week 6:** `COUNTIF` (BigQuery, near miss — switched before running). In Postgres: `COUNT(DISTINCT CASE WHEN … THEN col END)` or `COUNT(*) FILTER (WHERE …)`.
 - **Week 7 / 8:** No `COUNTIF` or `ORDER BY … AND` in those weeks.
 - **Week 9:** `DATE_TRUNC` left without `::date` again; the truncated timestamp passed through the whole query.
+- **Week 13:** `SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END)` is correct but verbose; in Postgres prefer `COUNT(*) FILTER (WHERE status = 'completed')`, or `COUNTIF` in BigQuery.
 
 ### Window and `ROUND` typing
 
