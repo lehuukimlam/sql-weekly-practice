@@ -82,6 +82,7 @@ Prefer `ROUND(x::numeric / NULLIF(y, 0), 1)`. Don’t turn a missing value into 
 - **Week 8:** `net` used `COALESCE(SUM(amount), 0) - COALESCE(SUM(refund_all), 0)`, so months with no invoices became `0` instead of `NULL`, which put `0` in `prev_net` for WA Sep, QLD Oct, and WA Oct. `NULLIF(COALESCE(refund_pct, 0), 0)` would also hide a real 0% refund rate. A `CASE` that nulls `mom_pct` when the current `net = 0` would be wrong for a genuine 100% refund (that month should be −100%).
 - **Week 9:** Revenue was `COALESCE`d to 0 (had it right as `NULL` in the draft before FINAL). `retention_pct` was a 0–1 fraction rounded to 4 decimals instead of a percentage rounded to 1 decimal (`× 100`, `ROUND(…, 1)`).
 - **Week 10:** `signup_rate_pct` and `paid_rate_pct` were briefly `COALESCE`d to `0.0` instead of `NULL` when the denominator was 0. Self-corrected after seeing Email Newsletter show `0.0`; fixed to `NULLIF`-based `NULL` without a nudge. First week where the NULL-vs-0 habit was caught and fixed independently.
+- **Week 14:** `COALESCE(SUM(order_amount), 0)` shows `0` instead of `0.00` for a channel with no orders; the fallback integer `0` drops the 2-decimal scale. Wrap with `ROUND(..., 2)` to keep the display `0.00`.
 
 ### Reading the brief as a checklist
 
@@ -120,6 +121,7 @@ Extra joins and unnecessary casts add noise and can mask errors, especially when
 - **Week 11:** `orders_f` did a `LEFT JOIN cafe_stores` to fetch `store_name` and `city`, then carried those columns through two more CTEs before the grid join in `store_daily` already joined `store_days` (which came from `cafe_stores`) directly. The store columns could have come from the grid CTE alone. Additionally, `report_date DATE` is already a `DATE`, so `CAST(r.report_date AS DATE)` in `store_days` is a no-op, and `COUNT(DISTINCT o.order_id)` in `store_daily` is equivalent to `COUNT(o.order_id)` because the join is already at order grain (one row per order per day after the `LEFT JOIN`).
 - **Week 12:** `CAST(w.week_start AS DATE)` and `CAST(w.week_end AS DATE)` in `depot_week_spine` are no-ops (both columns are already `DATE`); `COUNT(DISTINCT s.shipment_id)` in `shipments_agg` is equivalent to `COUNT(s.shipment_id)` because the LEFT JOIN is already at shipment grain; `week_no` is selected in `depot_week_spine` and carried through `shipments_agg` but never appears in the final output.
 - **Week 13:** `LEFT JOIN hotels` inside `bookings_full_info` to fetch `hotel_name` and `city` is unnecessary; `hotel_month_grid` (built directly from `hotels`) already carries those columns and they are joined in the final `LEFT JOIN`.
+- **Week 14:** Redundant join: `customer_channels` joined `shop_channels` for `channel_name`, which was never used downstream (the grid CTE already carried `channel_name` from `shop_channels`).
 
 
 ## Syntax
@@ -163,6 +165,7 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Week 7:** `r.report_weeks` (table name as a column); `d.month_start` left over from week 6.
 - **Week 8:** `m.report_months` (table name as a column, same pattern as week 7); `month` aliased without `AS` (reserved word).
 - **Week 9:** `GROUP BY orders_revenue` used a CTE name as a column; join referenced `order_revenue` while the CTE was named `orders_revenues`; `customer_id` was ambiguous in `PARTITION BY` (needed `o.customer_id`).
+- **Week 14:** Referenced `o.line_amount` on `shop_orders` (that column lives on `shop_order_items`; the order-level total is `order_amount`). Syntax scorecard 1, after four clean weeks (10–13).
 
 ### Missing the final `SELECT`, and other structure
 
