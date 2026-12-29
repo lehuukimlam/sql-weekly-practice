@@ -122,6 +122,7 @@ Extra joins and unnecessary casts add noise and can mask errors, especially when
 - **Week 12:** `CAST(w.week_start AS DATE)` and `CAST(w.week_end AS DATE)` in `depot_week_spine` are no-ops (both columns are already `DATE`); `COUNT(DISTINCT s.shipment_id)` in `shipments_agg` is equivalent to `COUNT(s.shipment_id)` because the LEFT JOIN is already at shipment grain; `week_no` is selected in `depot_week_spine` and carried through `shipments_agg` but never appears in the final output.
 - **Week 13:** `LEFT JOIN hotels` inside `bookings_full_info` to fetch `hotel_name` and `city` is unnecessary; `hotel_month_grid` (built directly from `hotels`) already carries those columns and they are joined in the final `LEFT JOIN`.
 - **Week 14:** Redundant join: `customer_channels` joined `shop_channels` for `channel_name`, which was never used downstream (the grid CTE already carried `channel_name` from `shop_channels`).
+- **Week 15:** When two streaks share the longest length, the tie-break was `streak_end DESC`, which picked the later streak. The brief asks for the earlier start, so use `streak_start ASC` after `streak_length DESC`.
 
 
 ## Syntax
