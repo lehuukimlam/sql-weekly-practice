@@ -308,3 +308,151 @@ GROUP BY g.hotel_id, g.hotel_name, g.city, g.month_label
 **(f) `COALESCE` trước khi dùng window function.** `LAG`, `AVG() OVER`, `SUM() OVER`, `DENSE_RANK()` sẽ thấy NULL thay vì 0 nếu chưa `COALESCE`; kết quả tính sai.
 
 Xem ví dụ thực tế: `week13/solution.sql`.
+
+---
+
+## 8. Chuỗi liên tiếp (gaps and islands): LAG đánh dấu đầu chuỗi, rồi SUM cộng dồn
+
+Dùng khi cần tìm các đoạn liên tiếp: tuần active liền nhau, ngày đăng nhập liền nhau, chuỗi thắng liên tiếp. Ý chính: gắn cho mỗi dòng một **mã chuỗi**, rồi gom theo mã đó.
+
+Ví dụ tuần 15. `streak_active_weeks` đã là danh sách tuần active, mỗi dòng là một khách trong một tuần.
+
+An có các tuần active 1, 2, 3, 5, 6. Có hai chuỗi: 1–2–3 và 5–6.
+
+### Bước 1 — Nhìn tuần active ngay trước bằng LAG
+
+```sql
+LAG(week_no) OVER (PARTITION BY customer_id ORDER BY week_no) AS prev_week
+```
+
+`PARTITION BY customer_id` để không lấy tuần của khách khác. `ORDER BY week_no` để "trước" nghĩa là tuần active liền trước theo thời gian, không phải dòng liền trước trong bảng.
+
+### Bước 2 — Đánh dấu dòng mở đầu một chuỗi mới
+
+Một dòng là đầu chuỗi khi:
+- không có tuần trước (`prev_week IS NULL`), hoặc
+- `week_no - prev_week <> 1` (bị một tuần không active chen vào).
+
+```sql
+CASE
+    WHEN prev_week IS NULL OR week_no - prev_week <> 1 THEN 1
+    ELSE 0
+END AS is_new_streak
+```
+
+Có thể viết `LAG(...)` hai lần trong cùng một `SELECT`, như query tuần 15. Nếu muốn dùng alias `prev_week` thì phải tính nó ở CTE trước, vì alias không dùng được trong cùng `SELECT` đã tạo ra nó.
+
+### Bước 3 — Cộng dồn dấu đầu chuỗi thành mã chuỗi
+
+```sql
+SUM(is_new_streak) OVER (
+    PARTITION BY customer_id
+    ORDER BY week_no
+) AS streak_id
+```
+
+Khi window có `ORDER BY` mà không ghi frame, PostgreSQL mặc định cộng từ dòng đầu của partition đến dòng hiện tại. Không bắt buộc viết `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+
+`is_new_streak` chỉ bằng 1 ở tuần mở chuỗi, nên tổng chỉ tăng ở những tuần đó. Các tuần giữa cùng một chuỗi thêm 0, nên giữ cùng `streak_id`.
+
+Với An:
+
+```
+ week_no | prev_week | is_new_streak | streak_id
+---------+-----------+---------------+-----------
+       1 | NULL      |             1 |         1
+       2 | 1         |             0 |         1
+       3 | 2         |             0 |         1
+       5 | 3         |             1 |         2
+       6 | 5         |             0 |         2
+```
+
+1, 2, 3 cùng mã 1. 5, 6 cùng mã 2. Hai chuỗi không trùng mã trong cùng một khách.
+
+Mã chuỗi chỉ duy nhất **trong một khách**. Khách khác cũng có thể có `streak_id = 1`. Vì vậy bước gom phải dùng cả `customer_id` và `streak_id`.
+
+Nếu bỏ `ORDER BY week_no`, `SUM` cộng cả partition: mọi tuần của khách nhận cùng một tổng, và các chuỗi bị gộp làm một.
+
+### Bước 4 — Gom từng chuỗi
+
+```sql
+SELECT
+    customer_id,
+    streak_id,
+    COUNT(*) AS streak_length,
+    MIN(week_no) AS streak_start,
+    MAX(week_no) AS streak_end
+FROM streak_tagged
+GROUP BY customer_id, streak_id
+```
+
+Mỗi nhóm là một chuỗi. `COUNT(*)` là số tuần của chuỗi. `MIN(week_no)` là tuần đầu, `MAX(week_no)` là tuần cuối.
+
+Không lọc `hiệu = 1` rồi `SUM` các số 1 đó. Hiệu bằng 1 chỉ là một **cặp** tuần liền nhau. Chuỗi dài 3 tuần chỉ có 2 cặp liền nhau, nên số cặp bằng độ dài trừ 1. Cộng hết các cặp của cả khách còn gộp nhiều chuỗi lại.
+
+### Bước 5 — Chọn chuỗi dài nhất của từng khách
+
+```sql
+ROW_NUMBER() OVER (
+    PARTITION BY customer_id
+    ORDER BY streak_length DESC, streak_start ASC
+) AS rn
+```
+
+Giữ `rn = 1`.
+
+Nếu đề nói khi hòa độ dài thì lấy chuỗi **bắt đầu sớm hơn**, tie-break là `streak_start ASC`. Không dùng `streak_end DESC`: chuỗi kết thúc muộn hơn không đồng nghĩa với chuỗi bắt đầu sớm hơn.
+
+Ví dụ Dung có tuần 1, 2, 4, 5. Hai chuỗi 1–2 và 4–5 đều dài 2. `streak_end DESC` chọn 4–5. Đúng phải là 1–2.
+
+### Bước 6 — Giữ khách không có tuần active
+
+Bắt đầu từ bảng khách, `LEFT JOIN` kết quả `rn = 1`:
+
+```sql
+SELECT
+    c.customer_id,
+    c.customer_name,
+    COALESCE(r.streak_length, 0) AS longest_streak,
+    r.streak_start,
+    r.streak_end
+FROM streak_customers c
+LEFT JOIN ranked r
+    ON r.customer_id = c.customer_id
+   AND r.rn = 1
+ORDER BY c.customer_id;
+```
+
+Khách không có tuần active không có dòng trong `streak_active_weeks`, nên phải đi từ `streak_customers`. `COALESCE(..., 0)` cho độ dài. `streak_start` và `streak_end` để NULL, không đổi thành 0.
+
+### Cách khác: week_no trừ ROW_NUMBER
+
+Trong cùng một chuỗi, `week_no` và số thứ tự của tuần active cùng tăng 1 mỗi bước, nên hiệu của chúng không đổi. Sang chuỗi mới thì hiệu đổi.
+
+```sql
+week_no - ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY week_no) AS streak_id
+```
+
+Với An:
+
+```
+ week_no | row_number | week_no - row_number
+---------+------------+----------------------
+       1 |          1 |                    0
+       2 |          2 |                    0
+       3 |          3 |                    0
+       5 |          4 |                    1
+       6 |          5 |                    1
+```
+
+Cách này ra mã chuỗi trong một bước, không cần đánh dấu đầu chuỗi rồi cộng dồn. Các bước gom, chọn chuỗi dài nhất và giữ khách không active vẫn giống ở trên.
+
+### Thứ tự làm
+
+1. Đưa dữ liệu về một dòng cho mỗi khách và mỗi tuần active. Nếu nguồn là đơn hàng: lọc status, gắn tuần, rồi `SELECT DISTINCT customer_id, week_no`.
+2. Gắn mã chuỗi bằng LAG + cộng dồn, hoặc bằng `week_no - ROW_NUMBER()`.
+3. Gom theo khách và mã chuỗi: độ dài, đầu, cuối.
+4. Chọn một chuỗi mỗi khách: dài nhất, hòa thì bắt đầu sớm hơn.
+5. `LEFT JOIN` từ danh sách khách để không mất khách không active.
+
+Xem ví dụ thực tế: `week15/solution.sql`. Query đó dùng LAG + cộng dồn, nhưng tie-break đang là `streak_end DESC`, nên Dung bị chọn nhầm chuỗi 4–5.
