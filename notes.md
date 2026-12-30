@@ -456,3 +456,56 @@ Cách này ra mã chuỗi trong một bước, không cần đánh dấu đầu 
 5. `LEFT JOIN` từ danh sách khách để không mất khách không active.
 
 Xem ví dụ thực tế: `week15/solution.sql`. Query đó dùng LAG + cộng dồn, nhưng tie-break đang là `streak_end DESC`, nên Dung bị chọn nhầm chuỗi 4–5.
+
+---
+
+## 9. Tổng lũy kế (running total)
+
+Tổng lũy kế là tổng từ dòng đầu của nhóm đến dòng hiện tại. Khác với tổng trượt ở mục 4: tổng trượt chỉ nhìn N dòng gần nhất, còn tổng lũy kế nhìn từ đầu nhóm.
+
+```sql
+SUM(s.amount) OVER (
+    PARTITION BY s.customer_id
+    ORDER BY s.sale_day
+) AS running_amount
+```
+
+- `PARTITION BY customer_id`: mỗi khách cộng riêng. Nên chia theo id, không chia theo tên, vì hai khách có thể trùng tên.
+- `ORDER BY sale_day`: xếp theo thời gian trước khi cộng. Không có `ORDER BY` thì `SUM` cộng cả nhóm, và mọi dòng của khách nhận cùng một tổng.
+- Không bắt buộc ghi frame. Khi window có `ORDER BY` mà không ghi frame, PostgreSQL mặc định dùng `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, tức là từ dòng đầu của khách đến dòng hiện tại.
+
+Có thể viết rõ frame:
+
+```sql
+SUM(s.amount) OVER (
+    PARTITION BY s.customer_id
+    ORDER BY s.sale_day
+    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+) AS running_amount
+```
+
+`ROWS` và mặc định `RANGE` chỉ khác nhau khi nhiều dòng trong cùng khách có cùng `sale_day`. Nếu mỗi khách chỉ có một dòng mỗi ngày, hai cách cho cùng kết quả.
+
+Ví dụ bài tuần 15 extra 1:
+
+```
+ customer_id |  sale_day  | amount | running_amount
+-------------+------------+--------+----------------
+           1 | 2026-12-01 |  10.00 |          10.00
+           1 | 2026-12-02 |   5.00 |          15.00
+           1 | 2026-12-03 |  20.00 |          35.00
+           2 | 2026-12-01 |   7.00 |           7.00
+           2 | 2026-12-03 |   3.00 |          10.00
+           2 | 2026-12-04 |   8.00 |          18.00
+```
+
+An: 10.00, rồi 10.00 + 5.00 = 15.00, rồi 15.00 + 20.00 = 35.00.
+Binh bắt đầu lại từ 7.00, vì `PARTITION BY` tách khách.
+
+**Lưu ý:**
+- Tên cột output phải đúng đề. Ở bài này đề yêu cầu `running_amount`.
+- Nếu đề chỉ cần các dòng có phát sinh, bắt đầu từ bảng fact. Khách không có dòng fact thì không xuất hiện.
+- Nếu đề yêu cầu đủ mọi ngày, kể cả ngày không bán, phải dựng lưới ngày trước rồi mới cộng dồn. Nếu không, ngày thiếu sẽ không có dòng.
+- Cùng một ý cộng dồn được dùng để đánh mã chuỗi ở mục 8: cộng dồn cột 0/1 đánh dấu đầu chuỗi.
+
+Xem ví dụ thực tế: `week15/extra1/solution.sql`.

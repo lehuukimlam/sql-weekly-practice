@@ -40,6 +40,8 @@ Dates are in Australia/Sydney. Levels are on a 1–100 practice scale from these
 | 14 | 2026-12-24 | Online shop new vs returning customers by acquisition channel × month (grid, first completed order, items fan-out, DENSE_RANK) | 64 | 1 | Filter cancelled orders before the first-order window; pre-aggregate items per order; ROUND(revenue, 2) so zero revenue shows 0.00 |
 | 15 | 2026-12-29 | Longest consecutive active-week streak (small drill: LAG new-streak flag, running SUM streak id) | 64 | 0 | Group consecutive weeks by marking a new streak with LAG, then a running SUM of that flag; when longest streaks tie, order by streak_start ASC, not streak_end DESC |
 
+Week 15 extra 1 (2026-12-30): small running-total drill in `week15/extra1/`. Level stays 64. Syntax slips 2. Last column aliased `cumulative_sales` instead of `running_amount`.
+
 Week 5’s FINAL review was 41 → 42; after post-review fixes to `COUNT(DISTINCT)` and the rank expression, the level moved to 43. The progress table uses the end-of-week level.
 
 Week 1 had no separate numeric level. 35/100 was first given after weeks 1–2 together.

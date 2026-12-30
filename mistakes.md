@@ -188,3 +188,5 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Week 7:** `LAG()` with no argument.
 - **Week 4:** Misplaced `ROUND` closing parenthesis.
 - **Weeks 5, 7, 8:** `ROUND` on a float without `::numeric` can bite; it only worked when a side was already numeric.
+
+- **Week 15 extra 1:** `LEFT JOIN cum_customers c` without `ON` caused `syntax error at or near "ORDER"`. Later, `s.sales_day` did not exist; the column is `s.sale_day`. The final alias was `cumulative_sales`, but the brief asked for `running_amount`.
