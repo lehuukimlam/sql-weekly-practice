@@ -509,3 +509,46 @@ Binh bắt đầu lại từ 7.00, vì `PARTITION BY` tách khách.
 - Cùng một ý cộng dồn được dùng để đánh mã chuỗi ở mục 8: cộng dồn cột 0/1 đánh dấu đầu chuỗi.
 
 Xem ví dụ thực tế: `week15/extra1/solution.sql`.
+
+---
+
+## 10. LEAD: nhìn đơn kế tiếp, và đặt tên cửa sổ bằng WINDOW
+
+`LAG` lấy giá trị của dòng trước. `LEAD` lấy giá trị của dòng sau. Dùng khi cần so sánh với đơn kế tiếp, ngày kế tiếp, hoặc tính số ngày đến lần sau.
+
+```sql
+LEAD(o.order_day) OVER (
+    PARTITION BY o.customer_id
+    ORDER BY o.order_day, o.order_id
+) AS next_order_day
+```
+
+- `PARTITION BY customer_id`: chỉ nhìn các đơn của cùng một khách. Không có `PARTITION BY` thì `LEAD` có thể lấy đơn của khách khác.
+- `ORDER BY` quyết định dòng nào là "kế tiếp". Thiếu `ORDER BY` thì thứ tự dòng không được định nghĩa, và `LEAD` không chắc là đơn kế tiếp theo ngày.
+- Nếu hai đơn cùng ngày, thêm `order_id` vào `ORDER BY` để thứ tự ổn định.
+
+Khi cùng một cửa sổ được dùng nhiều lần, đặt tên bằng mệnh đề `WINDOW`:
+
+```sql
+SELECT
+    o.order_id,
+    o.customer_id,
+    o.order_day,
+    LEAD(o.order_day) OVER w AS next_order_day,
+    LEAD(o.order_day) OVER w - o.order_day AS days_to_next
+FROM lead_orders o
+WINDOW w AS (
+    PARTITION BY o.customer_id
+    ORDER BY o.order_day, o.order_id
+);
+```
+
+`OVER w` dùng lại định nghĩa `w`. Đổi `PARTITION BY` hoặc `ORDER BY` một lần thì mọi chỗ dùng `w` đều đổi theo.
+
+Trong PostgreSQL, hai cột `date` trừ nhau ra số ngày. Không dùng `DATE_DIFF`, đó là hàm của BigQuery.
+
+Đơn cuối của mỗi khách không có dòng sau, nên `LEAD` trả về NULL. `NULL - order_day` cũng là NULL.
+
+Cột ngày trong bài tuần 15 extra 2 là `order_day`, không phải `order_date`.
+
+Xem ví dụ thực tế: `week15/extra2/solution.sql`. Query đó dùng `WINDOW w AS (PARTITION BY o.customer_id ORDER BY o.order_day)`, chưa thêm `order_id` để phá hòa khi hai đơn cùng ngày.

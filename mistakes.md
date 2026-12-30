@@ -190,3 +190,4 @@ Official scorecards started in week 6 (5 slips in week 6, 6 in week 7, 6 in week
 - **Weeks 5, 7, 8:** `ROUND` on a float without `::numeric` can bite; it only worked when a side was already numeric.
 
 - **Week 15 extra 1:** `LEFT JOIN cum_customers c` without `ON` caused `syntax error at or near "ORDER"`. Later, `s.sales_day` did not exist; the column is `s.sale_day`. The final alias was `cumulative_sales`, but the brief asked for `running_amount`.
+- **Week 15 extra 2:** Used `DATE_DIFF`, which is BigQuery. In PostgreSQL, subtract the two `date` columns. Also joined `ON o.customer_id = o.customer_id`, which duplicated rows. Window ordered by `order_day` only, without `order_id` for same-day ties, and the query had no final `ORDER BY`.

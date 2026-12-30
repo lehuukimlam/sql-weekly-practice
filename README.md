@@ -42,6 +42,8 @@ Dates are in Australia/Sydney. Levels are on a 1–100 practice scale from these
 
 Week 15 extra 1 (2026-12-30): small running-total drill in `week15/extra1/`. Level stays 64. Syntax slips 2. Last column aliased `cumulative_sales` instead of `running_amount`.
 
+Week 15 extra 2 (2026-12-31): small LEAD drill in `week15/extra2/`. Level stays 64. Syntax slips 1. Named window `WINDOW w AS (PARTITION BY o.customer_id ORDER BY o.order_day)`.
+
 Week 5’s FINAL review was 41 → 42; after post-review fixes to `COUNT(DISTINCT)` and the rank expression, the level moved to 43. The progress table uses the end-of-week level.
 
 Week 1 had no separate numeric level. 35/100 was first given after weeks 1–2 together.
