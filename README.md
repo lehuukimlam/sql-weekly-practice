@@ -50,4 +50,4 @@ Week 1 had no separate numeric level. 35/100 was first given after weeks 1–2 t
 
 ## Pattern notes
 
-Short SQL pattern notes (in Vietnamese) for recurring techniques: [`notes.md`](notes.md).
+Short SQL pattern notes (in Vietnamese) for recurring techniques: [`logic.md`](logic.md).
